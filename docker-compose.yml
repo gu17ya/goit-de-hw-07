@@ -1,0 +1,46 @@
+# Локальне середовище для ДЗ 7: MySQL з таблицею olympic_dataset.athlete_event_results + Airflow 3
+#   запуск:   docker compose up -d
+#   Airflow:  http://localhost:8080   (вхід без пароля — усі користувачі адміністратори)
+#   зупинка:  docker compose down     (дані MySQL зберігаються у volume)
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: hw7_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    # дозволяємо LOAD DATA INFILE з папки /data (для реального CSV з датасетом)
+    command: --secure-file-priv=/data
+    ports:
+      - "3307:3306"          # 3307 на хості — щоб не конфліктувати з іншим MySQL
+    volumes:
+      - ./mysql-init:/docker-entrypoint-initdb.d   # скрипт створення та наповнення таблиці
+      - ./data:/data                               # сюди можна покласти athlete_event_results.csv
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  airflow:
+    image: apache/airflow:3.1.0
+    container_name: hw7_airflow
+    # standalone — усі компоненти Airflow (api-server, scheduler, dag-processor, triggerer) в одному контейнері
+    command: standalone
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      # вхід в UI без пароля (лише для локальної розробки!)
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      # Connection з id "goit_mysql_db" — той самий, що використовується в DAG
+      AIRFLOW_CONN_GOIT_MYSQL_DB: "mysql://root:root@mysql:3306/olympic_dataset"
+    volumes:
+      - ./dags:/opt/airflow/dags
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
